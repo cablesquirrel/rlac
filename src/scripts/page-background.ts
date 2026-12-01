@@ -16,6 +16,10 @@ interface LetterInstance extends LetterPosition {
  */
 class PageBackground {
   private LETTER_FADE_DURATION: [number, number] = [2, 7]; // Seconds
+  private LETTER_WIDTH = 17;
+  private LETTER_HEIGHT = 35;
+  private TEXT = '10';
+  private FRAME_INTERVAL = 1000 / 30; // Milliseconds
 
   private baseCanvas: HTMLCanvasElement;
   private overlayCanvas: HTMLCanvasElement;
@@ -23,15 +27,12 @@ class PageBackground {
   private baseCtx: CanvasRenderingContext2D;
   private overlayCtx: CanvasRenderingContext2D;
   
-  private width: number = document.body.clientWidth;
-  private height: number = Math.max(
-    document.body.scrollHeight, 
-    document.body.offsetHeight, 
-    document.documentElement.clientHeight,
-    document.documentElement.offsetHeight 
-  );
+  private width = 0;
+  private height = 0;
 
-  private letterPositions: LetterPosition[] = [];
+  private lastFrame = 0;
+  private frameRequest: number | null = null;
+
   private letterInstances: LetterInstance[] = [];
 
   private primaryRgb: string;
@@ -56,83 +57,67 @@ class PageBackground {
     this.baseCtx = baseCtx;
     this.overlayCtx = overlayCtx;
 
-    baseCanvas.width = this.width;
-    baseCanvas.height = this.height;
-
-    overlayCanvas.width = this.width;
-    overlayCanvas.height = this.height;
-
     // Set the primary color to the first color in the theme
     this.primaryRgb = window.getComputedStyle(document.documentElement).getPropertyValue('--primary-rgb').trim();
 
-    this.initBackground();
-  
-    requestAnimationFrame(this.redrawBackground);
+    this.resizeBackground();
   }
 
   /**
-   * Sets up the background canvases. The text is decided based on the title of the page.
+   * Draws the static letters and picks the letters to animate.
    */
   private initBackground = () => {
-    // let text: string = document.title.toLowerCase().split(' | ')[0].replace(/\s/g, '_') || 'RLAC';
-    let text: string = "10"
+    const letters = Math.ceil(this.width / this.LETTER_WIDTH);
+    const lines = Math.ceil(this.height / this.LETTER_HEIGHT);
 
-    // Add additional underscore to separate words
-    if (text.includes("_")) {
-      text += "_";
-    }
-  
-    // Letters are 17px wide and 35px tall
-    const letters = Math.ceil(this.width / 17);
-    const lines = Math.ceil(this.height / 35);
-  
+    // Resizing a canvas resets its context, so the text styles are set again here
+    this.baseCtx.font = '28px Geist Mono';
+    this.baseCtx.textAlign = 'start';
+    this.baseCtx.textBaseline = 'top';
+    this.baseCtx.fillStyle = 'rgba(255, 255, 255, 0.01)';
+
+    this.overlayCtx.font = 'bold 28px Geist Mono';
+    this.overlayCtx.textAlign = 'start';
+    this.overlayCtx.textBaseline = 'top';
+    this.overlayCtx.shadowBlur = 16;
+
     // Loop through the canvas and draw the text
-    for(let i = 0; i < lines; i++) {
-      for(let j = 0; j < letters; j++) {
-        this.baseCtx.font = '28px Geist Mono';
-        this.baseCtx.textAlign = 'start';
-        this.baseCtx.textBaseline = 'top';
-        this.baseCtx.fillStyle = 'rgba(255, 255, 255, 0.01)';
-        this.baseCtx.fillText(text[j % text.length], j * 17, i * 35);
-      
-        this.letterPositions.push({
-          x: j * 17,
-          y: i * 35,
-          letter: text[j % text.length]
-        });
+    for (let i = 0; i < lines; i++) {
+      for (let j = 0; j < letters; j++) {
+        this.baseCtx.fillText(
+          this.TEXT[j % this.TEXT.length],
+          j * this.LETTER_WIDTH,
+          i * this.LETTER_HEIGHT
+        );
       }
     }
-  
-    // Randomly select 75% of the letters to animate
-    const randomLetters = this.getRandomAmountFromArray<LetterPosition>(
-      this.letterPositions,
-      Number.parseInt((lines * 0.75).toFixed())
-    );
-  
-    // Draw the letters on the overlay canvas
-    for(const letter of randomLetters) {
-      this.overlayCtx.font = 'bold 28px Geist Mono';
-      this.overlayCtx.textAlign = 'start';
-      this.overlayCtx.textBaseline = 'top';
-      this.overlayCtx.fillStyle = `rgba(${this.primaryRgb}, 0)`;
-      this.overlayCtx.shadowBlur = 16;
-      this.overlayCtx.shadowColor = `rgba(${this.primaryRgb}, 0)`;
-      this.overlayCtx.fillText(letter.letter, letter.x, letter.y);
-  
-      // Some number between LETTER_FADE_DURATION[0] and LETTER_FADE_DURATION[1] (in seconds)
-      const animLength = this.LETTER_FADE_DURATION[0] + Math.random() * (this.LETTER_FADE_DURATION[1] - this.LETTER_FADE_DURATION[0]);
-  
-      this.letterInstances.push({
-        x: letter.x,
-        y: letter.y,
-        letter: letter.letter,
-        timestamp: Date.now(),
-        fadeout: Date.now() + animLength * 1000
-      });
-    }
-  
+
+    // Animate three letters for every four lines
+    const count = Math.round(lines * 0.75);
+    this.letterInstances = Array.from({ length: count }, this.createLetter);
+
     // Make the base canvas visible
     this.baseCanvas.style.opacity = '1';
+  }
+
+  /**
+   * Creates an animated letter at a random position in the grid.
+   */
+  private createLetter = (): LetterInstance => {
+    const column = Math.floor(Math.random() * Math.ceil(this.width / this.LETTER_WIDTH));
+    const line = Math.floor(Math.random() * Math.ceil(this.height / this.LETTER_HEIGHT));
+
+    // Some number between LETTER_FADE_DURATION[0] and LETTER_FADE_DURATION[1] (in seconds)
+    const [min, max] = this.LETTER_FADE_DURATION;
+    const now = Date.now();
+
+    return {
+      x: column * this.LETTER_WIDTH,
+      y: line * this.LETTER_HEIGHT,
+      letter: this.TEXT[column % this.TEXT.length],
+      timestamp: now,
+      fadeout: now + (min + Math.random() * (max - min)) * 1000
+    };
   }
 
   /**
@@ -163,91 +148,67 @@ class PageBackground {
   }
 
   /**
-   * Grabs n random elements from an array.
-   * @param arr - The array to grab elements from.
-   * @param n - The number of elements to grab.
-   * @returns - An array of n elements.
-   */
-  private getRandomAmountFromArray = <T>(arr: Array<T>, n = 20): Array<T> => {
-    let len = arr.length;
-
-    // Initialize arrays beforehand
-    const result = new Array(n);
-    const taken = new Array(len);
-    
-    if(n > len) {
-      throw new AstroError("getRandomAmountFromArray: more elements taken than available");
-    }
-
-    while(n--) {
-      const x = Math.floor(Math.random() * len);
-      result[n] = arr[x in taken ? taken[x] : x];
-      taken[x] = --len in taken ? taken[len] : len;
-    }
-
-    return result;
-  }
-
-  /**
    * Redraws the overlay canvas and animates the letters.
    */
-  private redrawBackground = () => {
+  private redrawBackground = (frameTime: number) => {
+    this.frameRequest = requestAnimationFrame(this.redrawBackground);
+
+    // Cap the frame rate. The 1ms tolerance absorbs jitter in the frame timing.
+    if (frameTime - this.lastFrame < this.FRAME_INTERVAL - 1) return;
+    this.lastFrame = frameTime;
+
     // Clear the overlay canvas
-    this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
-  
-    for(const letter of this.letterInstances) {
-      if (letter.fadeout > Date.now()) continue;
+    this.overlayCtx.clearRect(0, 0, this.width, this.height);
 
-      const alpha = this.easeInOutSine(Date.now(), letter.timestamp, letter.fadeout);
+    const now = Date.now();
 
-      if(alpha <= 0 && Date.now() > letter.fadeout) {
-        this.letterInstances.splice(this.letterInstances.indexOf(letter), 1);
-        const randomLetter = this.getRandomAmountFromArray<LetterPosition>(this.letterPositions, 1);
+    for (const [i, letter] of this.letterInstances.entries()) {
+      if (letter.fadeout >= now) continue;
 
-        this.letterInstances.push({
-          x: randomLetter[0].x,
-          y: randomLetter[0].y,
-          letter: randomLetter[0].letter,
-          timestamp: Date.now(),
-          fadeout: Date.now() + (this.LETTER_FADE_DURATION[0] + Math.random() * (this.LETTER_FADE_DURATION[1] - this.LETTER_FADE_DURATION[0])) * 1000
-        });
+      const alpha = this.easeInOutSine(now, letter.timestamp, letter.fadeout);
+
+      // The letter has faded out, so replace it with a new one
+      if (alpha <= 0) {
+        this.letterInstances[i] = this.createLetter();
+        continue;
       }
-      
-      this.overlayCtx.font = 'bold 28px Geist Mono';
-      this.overlayCtx.textAlign = 'start';
-      this.overlayCtx.textBaseline = 'top';
+
       this.overlayCtx.fillStyle = `rgba(${this.primaryRgb}, ${alpha})`;
-      this.overlayCtx.shadowBlur = 16;
       this.overlayCtx.shadowColor = `rgba(${this.primaryRgb}, ${alpha})`;
       this.overlayCtx.fillText(letter.letter, letter.x, letter.y);
     }
-    
-    requestAnimationFrame(this.redrawBackground);
   }
 
   /**
-   * Resizes the background canvases.
+   * Starts or stops the letter animation. The static letters stay visible either way.
+   */
+  public setAnimated = (animated: boolean) => {
+    if (animated && this.frameRequest === null) {
+      this.frameRequest = requestAnimationFrame(this.redrawBackground);
+    } else if (!animated && this.frameRequest !== null) {
+      cancelAnimationFrame(this.frameRequest);
+      this.frameRequest = null;
+      this.overlayCtx.clearRect(0, 0, this.width, this.height);
+    }
+  }
+
+  /**
+   * Resizes the background canvases to match their CSS size, which follows the viewport.
    */
   public resizeBackground = () => {
-    this.width = document.body.clientWidth;
-    this.height = Math.max(
-      document.body.scrollHeight,
-      document.body.offsetHeight,
-      document.documentElement.clientHeight,
-      document.documentElement.offsetHeight
-    );
+    const width = this.baseCanvas.clientWidth;
+    const height = this.baseCanvas.clientHeight;
 
-    this.baseCanvas.width = this.width;
-    this.baseCanvas.height = this.height;
+    // Mobile browsers fire resize events when their toolbars collapse
+    if (width === this.width && height === this.height) return;
 
-    this.overlayCanvas.width = this.width;
-    this.overlayCanvas.height = this.height;
-    
-    this.baseCtx.clearRect(0, 0, this.baseCanvas.width, this.baseCanvas.height);
-    this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
+    this.width = width;
+    this.height = height;
 
-    this.letterInstances = [];
-    this.letterPositions = [];
+    for (const canvas of [this.baseCanvas, this.overlayCanvas]) {
+      canvas.width = width;
+      canvas.height = height;
+    }
 
     this.initBackground();
   }
@@ -275,16 +236,17 @@ async function initializeBackground() {
 
   const background = new PageBackground(canvas, overlayCanvas);
 
+  let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
+
   window.addEventListener('resize', () => {
-    background.resizeBackground();
+    clearTimeout(resizeTimeout);
+    resizeTimeout = setTimeout(background.resizeBackground, 150);
   });
 
-  // Add a listener for when the body of the page grows
-  const observer = new ResizeObserver(() => {
-    background.resizeBackground();
-  });
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  observer.observe(document.body);
+  background.setAnimated(!reducedMotion.matches);
+  reducedMotion.addEventListener('change', () => background.setAnimated(!reducedMotion.matches));
 }
 
 initializeBackground();
